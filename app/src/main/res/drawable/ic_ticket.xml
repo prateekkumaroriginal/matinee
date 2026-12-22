@@ -1,0 +1,7 @@
+<!-- An admission ticket with a play triangle punched out of it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M31,37 H77 A4,4 0 0 1 81,41 V48.5 A5.5,5.5 0 0 0 81,59.5 V67 A4,4 0 0 1 77,71 H31 A4,4 0 0 1 27,67 V59.5 A5.5,5.5 0 0 0 27,48.5 V41 A4,4 0 0 1 31,37 Z M48.5,45.8 V62.2 A1.4,1.4 0 0 0 50.6,63.4 L64.6,55.2 A1.4,1.4 0 0 0 64.6,52.8 L50.6,44.6 A1.4,1.4 0 0 0 48.5,45.8 Z" />
+</vector>
