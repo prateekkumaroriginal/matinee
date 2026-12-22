@@ -1,3 +1,5 @@
+node_modules/
+coverage/
 .gradle/
 build/
 .cxx/
@@ -5,4 +7,6 @@ build/
 .kotlin/
 local.properties
 *.iml
+*.hprof
 .DS_Store
+.metro-health-check*
