@@ -9,15 +9,20 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsIgnoringVisibility
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -84,11 +89,12 @@ fun Controls(ui: PlayerUi, onBack: () -> Unit, onRotate: () -> Unit, onPip: (() 
     fun open(panel: Panel) { ui.panel = panel }
     fun touch(action: () -> Unit) { ui.touches++; action() }
 
+    val insets = controlInsets()
     Column(Modifier.fillMaxSize()) {
         Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.72f), Color.Transparent)))
-                .windowInsetsPadding(WindowInsets.displayCutout)
+                .windowInsetsPadding(insets)
                 .padding(horizontal = 8.dp).padding(top = 6.dp, bottom = 20.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,7 +150,7 @@ fun Controls(ui: PlayerUi, onBack: () -> Unit, onRotate: () -> Unit, onPip: (() 
         Column(
             Modifier.fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.78f))))
-                .windowInsetsPadding(WindowInsets.displayCutout)
+                .windowInsetsPadding(insets)
                 .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 10.dp),
         ) {
             var showRemaining by rememberSaveable { mutableStateOf(false) }
@@ -184,6 +190,16 @@ fun Controls(ui: PlayerUi, onBack: () -> Unit, onRotate: () -> Unit, onPip: (() 
         }
     }
 }
+
+/**
+ * What the controls keep clear of. Room for the navigation buttons stays reserved while they are
+ * hidden, so the controls don't jump as both fade.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun controlInsets(): WindowInsets =
+    if (Settings.navButtons) WindowInsets.displayCutout.union(WindowInsets.navigationBarsIgnoringVisibility.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
+    else WindowInsets.displayCutout
 
 @Composable
 private fun Tool(

@@ -43,6 +43,7 @@ class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
     private var pickingSubtitle by mutableStateOf(false)
     private var resumeAfterPicker = false
+    private var navigationButtons = false
 
     /** Where the picture is on screen, so the shrink-to-window animation starts from it. */
     private val videoBounds = Rect()
@@ -61,7 +62,7 @@ class PlayerActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val clear = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
-        hideSystemBars()
+        applySystemBars()
         if (Settings.brightness >= 0) setBrightness(Settings.brightness)
         openFrom(intent, fresh = savedInstanceState == null)
 
@@ -83,6 +84,7 @@ class PlayerActivity : ComponentActivity() {
                     onVideoBounds = videoBounds::set,
                     brightness = ::currentBrightness,
                     onBrightness = { setBrightness(it); Settings.brightness = it },
+                    onNavigationButtons = { navigationButtons = it; applySystemBars() },
                 )
             }
         }
@@ -140,12 +142,17 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (hasFocus) applySystemBars()
     }
 
-    private fun hideSystemBars() = WindowCompat.getInsetsController(window, window.decorView).run {
+    private fun applySystemBars() = WindowCompat.getInsetsController(window, window.decorView).run {
         systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        hide(WindowInsetsCompat.Type.systemBars())
+        if (navigationButtons) {
+            hide(WindowInsetsCompat.Type.statusBars())
+            show(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            hide(WindowInsetsCompat.Type.systemBars())
+        }
     }
 
     // ---- Picture in picture ----

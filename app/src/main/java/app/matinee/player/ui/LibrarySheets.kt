@@ -2,7 +2,6 @@ package app.matinee.player.ui
 
 import android.app.Activity
 import android.content.ContentValues
-import android.content.Intent
 import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
@@ -179,9 +178,7 @@ fun VideoSheet(video: Video, onDismiss: () -> Unit) {
                     onDismiss()
                 }
                 SheetRow(Icons.Rounded.Share, "Share") {
-                    val send = Intent(Intent.ACTION_SEND).setType(video.mimeType)
-                        .putExtra(Intent.EXTRA_STREAM, video.uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    context.startActivity(Intent.createChooser(send, null))
+                    context.share(listOf(video))
                     onDismiss()
                 }
                 SheetRow(Icons.Rounded.Info, "Details") { showInfo = true }

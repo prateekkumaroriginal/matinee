@@ -26,6 +26,7 @@ data class Video(
     val width: Int,
     val height: Int,
     val addedAtSec: Long,
+    val modifiedAtSec: Long,
     val folderId: String,
     val folderName: String,
     val path: String,
@@ -45,17 +46,25 @@ data class Folder(val id: String, val name: String, val videos: List<Video>) {
 /** Every video on the device, as indexed by MediaStore. Refreshes itself when files change. */
 object Library {
     private lateinit var app: Context
+    private lateinit var damage: DamageCheck
     private val scope = MainScope()
     private var job: Job? = null
     private var observing = false
 
     var videos by mutableStateOf<List<Video>>(emptyList())
         private set
+    /** Keys of the videos that are incomplete or can't be opened. Fills in as files are checked. */
+    var damaged by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** The videos to list: all of them, or only the healthy ones if that is what the user prefers. */
+    val visible: List<Video>
+        get() = if (Settings.showDamaged) videos else videos.filterNot { it.key in damaged }
     var loading by mutableStateOf(true)
         private set
 
     fun init(context: Context) {
         app = context.applicationContext
+        damage = DamageCheck(app)
     }
 
     fun refresh(debounceMs: Long = 0) {
@@ -71,8 +80,17 @@ object Library {
         job?.cancel()
         job = scope.launch {
             delay(debounceMs)
-            videos = withContext(Dispatchers.IO) { runCatching { query() }.getOrDefault(emptyList()) }
+            val (found, known) = withContext(Dispatchers.IO) {
+                val list = runCatching { query() }.getOrNull()
+                if (list != null) damage.forgetMissing(list)
+                list.orEmpty().let { it to it.associateWith(damage::known) }
+            }
+            damaged = known.filterValues { it == true }.keys.mapTo(HashSet()) { it.key }
+            videos = found
             loading = false
+            for (video in found) if (known[video] == null) {
+                if (withContext(Dispatchers.IO) { runCatching { damage.check(video) }.getOrDefault(false) }) damaged += video.key
+            }
         }
     }
 
@@ -88,7 +106,7 @@ object Library {
         return list.sortedWith(if (Settings.sortDescending) order.reversed() else order)
     }
 
-    fun folders(): List<Folder> = videos.groupBy { it.folderId }
+    fun folders(): List<Folder> = visible.groupBy { it.folderId }
         .map { (id, list) -> Folder(id, list.first().folderName, sorted(list)) }
         .sortedWith(compareBy(NaturalOrder) { it.name })
 
@@ -106,6 +124,7 @@ object Library {
             MediaStore.Video.Media.BUCKET_DISPLAY_NAME,
             MediaStore.Video.Media.DATA,
             MediaStore.Video.Media.MIME_TYPE,
+            MediaStore.Video.Media.DATE_MODIFIED,
         )
         val base = MediaStore.Video.Media.EXTERNAL_CONTENT_URI
         val result = ArrayList<Video>()
@@ -120,6 +139,7 @@ object Library {
                     width = c.getInt(4),
                     height = c.getInt(5),
                     addedAtSec = c.getLong(6),
+                    modifiedAtSec = c.getLong(11),
                     folderId = c.getString(7) ?: "root",
                     folderName = c.getString(8) ?: "Internal storage",
                     path = path,

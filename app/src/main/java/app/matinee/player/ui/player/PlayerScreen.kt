@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -166,6 +167,7 @@ fun PlayerScreen(
     onVideoBounds: (Rect) -> Unit,
     brightness: () -> Float,
     onBrightness: (Float) -> Unit,
+    onNavigationButtons: (Boolean) -> Unit,
 ) {
     val ui = remember { PlayerUi() }
     val context = LocalContext.current
@@ -193,6 +195,10 @@ fun PlayerScreen(
         ui.pan = Offset.Zero
     }
 
+    val controlsShown = ui.controls && ui.panel == null && !ui.locked && !inPip
+    val navigationButtons = controlsShown && Settings.navButtons
+    LaunchedEffect(navigationButtons) { onNavigationButtons(navigationButtons) }
+
     BackHandler(ui.locked) { ui.unlockVisible = true }
     BackHandler(ui.panel != null) { ui.panel = null }
 
@@ -201,7 +207,8 @@ fun PlayerScreen(
             private var start = 0f
             private var startMs = 0L
 
-            override val doubleTapEnabled get() = Settings.gestureDoubleTap
+            // A tap outside an open panel closes it at once, without waiting for a second tap.
+            override val doubleTapEnabled get() = Settings.gestureDoubleTap && ui.panel == null
 
             override fun onStart(drag: Drag): Boolean {
                 if (Playback.player == null || Playback.error != null) return false
@@ -310,13 +317,13 @@ fun PlayerScreen(
                 onClick("Show or hide controls") { gestures.onTap(); true }
             }
         )
-        AnimatedVisibility(ui.controls && ui.panel == null, enter = fadeIn(), exit = fadeOut()) {
+        AnimatedVisibility(controlsShown, enter = fadeIn(), exit = fadeOut()) {
             Controls(ui, onBack, onRotate, onPip)
         }
         if (Playback.buffering && Playback.error == null && ui.hud == null) {
             CircularProgressIndicator(Modifier.align(Alignment.Center).size(48.dp), color = Color.White)
         }
-        HudOverlay(ui.hud, belowToolbar = ui.controls && ui.panel == null)
+        HudOverlay(ui.hud, belowToolbar = controlsShown)
         NoticeBar()
         Playback.error?.let { ErrorCard(it) }
         PanelHost(ui, onPickSubtitle)
@@ -368,9 +375,10 @@ private fun pictureSize(fit: Fit, video: VideoSize, boxW: Float, boxH: Float): P
 private fun Captions(controls: Boolean, panel: Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
     // Stay clear of whatever is covering the picture: the bottom controls, or an open panel.
     val landscape = maxWidth > maxHeight
+    val navigation = controlInsets().asPaddingValues().calculateBottomPadding()
     val covered = when {
         panel -> if (landscape) 0f else BOTTOM_PANEL_FRACTION + 0.02f
-        controls -> 146.dp / maxHeight
+        controls -> (146.dp + navigation) / maxHeight
         else -> 0f
     }
     val lift by animateFloatAsState(covered, label = "captionLift")
@@ -458,7 +466,7 @@ private fun BoxScope.NoticeBar() {
     }
     if (notice == null) return
     Row(
-        Modifier.align(Alignment.BottomCenter).padding(bottom = 128.dp, start = 24.dp, end = 24.dp)
+        Modifier.align(Alignment.BottomCenter).windowInsetsPadding(controlInsets()).padding(bottom = 128.dp, start = 24.dp, end = 24.dp)
             .clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest)
             .padding(start = 18.dp, end = if (notice.actionLabel != null) 4.dp else 18.dp),
         verticalAlignment = Alignment.CenterVertically,

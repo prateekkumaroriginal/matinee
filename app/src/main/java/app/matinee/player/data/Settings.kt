@@ -37,6 +37,7 @@ object Settings {
     var grid by pref("grid", false)
     var sortBy by enumPref("sortBy", SortBy.Name)
     var sortDescending by pref("sortDescending", false)
+    var showDamaged by pref("showDamaged", true)
     var recentUrls by pref("recentUrls", "")
 
     // Playback
@@ -44,6 +45,7 @@ object Settings {
     var autoNext by pref("autoNext", true)
     var background by pref("background", false)
     var pipOnHome by pref("pipOnHome", true)
+    var navButtons by pref("navButtons", true)
     var orientation by enumPref("orientation", Orientation.MatchVideo)
     var softwareDecoder by pref("softwareDecoder", false)
     var loop by enumPref("loop", LoopMode.Off)

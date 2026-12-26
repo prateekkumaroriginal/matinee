@@ -75,6 +75,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     Toggle("Background play", Settings.background, "Keep the sound going when you leave the player") { Settings.background = it }
                     Toggle("Remember playback speed", Settings.rememberSpeed) { Settings.rememberSpeed = it }
                     Pick("Screen rotation", Orientation.entries, Settings.orientation, { it.label }) { Settings.orientation = it }
+                    Toggle("Show navigation buttons on tap", Settings.navButtons, "Android's back, home and recents buttons come and go with the player controls") { Settings.navButtons = it }
                     Toggle("Software video decoder", Settings.softwareDecoder, "Slower and uses more battery. Try it if a video shows glitches.") { Settings.softwareDecoder = it }
                 }
                 Section("Gestures") {
@@ -91,6 +92,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                     AccentPicker()
                 }
                 Section("Library") {
+                    Toggle("Show incomplete or damaged videos", Settings.showDamaged, "Videos that were cut short or can't be opened") { Settings.showDamaged = it }
                     Line("Clear watch history", "Also forgets where each video stopped", onClick = { confirmClear = true })
                 }
             }
