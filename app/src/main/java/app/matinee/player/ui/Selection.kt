@@ -34,11 +34,13 @@ import app.matinee.player.data.Library
 import app.matinee.player.data.Video
 
 /** The items picked in the list on screen. Holding one starts selecting; unpicking the last one ends it. */
-class Selection(private val keys: Set<String>, private val onChange: (Set<String>) -> Unit) {
+class Selection(val keys: Set<String>, private val onChange: (Set<String>) -> Unit) {
     val active get() = keys.isNotEmpty()
 
     /** Null while nothing is being selected. */
     fun stateOf(key: String): Boolean? = if (active) key in keys else null
+
+    fun replace(keys: Set<String>) = onChange(keys)
 
     fun toggle(key: String) = onChange(if (key in keys) keys - key else keys + key)
 }

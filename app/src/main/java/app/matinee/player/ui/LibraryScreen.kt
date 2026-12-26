@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -282,11 +281,11 @@ private val listPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 4.dp, bo
 
 @Composable
 private fun FolderList(folders: List<Folder>, pick: Selection, onOpen: (Folder) -> Unit) {
-    LazyVerticalGrid(GridCells.Adaptive(if (Settings.grid) 160.dp else 340.dp), Modifier.fillMaxSize(), contentPadding = listPadding) {
+    SelectableGrid(GridCells.Adaptive(if (Settings.grid) 160.dp else 340.dp), folders.map { it.id }, pick, listPadding) { onHold ->
         items(folders, key = { it.id }) {
             FolderItem(
                 it, Settings.grid, pick.stateOf(it.id),
-                onClick = { if (pick.active) pick.toggle(it.id) else onOpen(it) }, onHold = { pick.toggle(it.id) },
+                onClick = { if (pick.active) pick.toggle(it.id) else onOpen(it) }, onHold = { onHold(it.id) },
             )
         }
     }
@@ -295,12 +294,12 @@ private fun FolderList(folders: List<Folder>, pick: Selection, onOpen: (Folder) 
 @Composable
 private fun VideoList(videos: List<Video>, pick: Selection, showFolder: Boolean = false, onMenu: (Video) -> Unit) {
     val context = LocalContext.current
-    LazyVerticalGrid(GridCells.Adaptive(if (Settings.grid) 160.dp else 340.dp), Modifier.fillMaxSize(), contentPadding = listPadding) {
+    SelectableGrid(GridCells.Adaptive(if (Settings.grid) 160.dp else 340.dp), videos.map { it.key }, pick, listPadding) { onHold ->
         items(videos, key = { it.key }) { video ->
             VideoItem(
                 video, Settings.grid, showFolder, pick.stateOf(video.key),
                 onClick = { if (pick.active) pick.toggle(video.key) else context.play(videos, video) },
-                onHold = { pick.toggle(video.key) }, onMenu = { onMenu(video) },
+                onHold = { onHold(video.key) }, onMenu = { onMenu(video) },
             )
         }
     }
@@ -310,13 +309,13 @@ private fun VideoList(videos: List<Video>, pick: Selection, showFolder: Boolean 
 private fun RecentList(recent: List<HistoryEntry>, pick: Selection, onMenu: (Video) -> Unit) {
     val context = LocalContext.current
     if (recent.isEmpty()) return Message("Nothing watched yet", "Videos you play are kept here so you can pick up where you left off.")
-    LazyVerticalGrid(GridCells.Adaptive(340.dp), Modifier.fillMaxSize(), contentPadding = listPadding) {
+    SelectableGrid(GridCells.Adaptive(340.dp), recent.map { it.uri }, pick, listPadding) { onHold ->
         items(recent, key = { it.uri }) { entry ->
             val video = Library.find(entry.uri)
             val onClick = { if (pick.active) pick.toggle(entry.uri) else context.play(entry) }
-            val onHold = { pick.toggle(entry.uri) }
-            if (video != null) VideoItem(video, grid = false, showFolder = true, pick.stateOf(entry.uri), onClick, onHold, onMenu = { onMenu(video) })
-            else StreamItem(entry, pick.stateOf(entry.uri), onClick, onHold, onRemove = { History.remove(entry.uri) })
+            val hold = { onHold(entry.uri) }
+            if (video != null) VideoItem(video, grid = false, showFolder = true, pick.stateOf(entry.uri), onClick, hold, onMenu = { onMenu(video) })
+            else StreamItem(entry, pick.stateOf(entry.uri), onClick, hold, onRemove = { History.remove(entry.uri) })
         }
     }
 }
