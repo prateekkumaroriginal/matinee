@@ -1,20 +1,20 @@
 <div align="center">
 
-# Matinee
+# Replayer
 
 A gesture-driven video player for Android.
 
-<a href="https://github.com/prateekkumaroriginal/matinee/releases/latest/download/Matinee.apk"><img src="docs/download.svg" width="460" alt="Download Matinee for Android"></a>
+<a href="https://github.com/prateekkumaroriginal/matinee/releases/latest/download/Replayer.apk"><img src="docs/download.svg" width="460" alt="Download Replayer for Android"></a>
 
 </div>
 
 ## Install
 
 1. Tap the button above on your phone.
-2. Open the downloaded `Matinee.apk`.
+2. Open the downloaded `Replayer.apk`.
 3. If Android asks, allow installs from your browser, then tap **Install**.
 
-Matinee has been tested on an Android 15 emulator. If something misbehaves on your phone, please open an issue.
+Replayer has been tested on an Android 15 emulator. If something misbehaves on your phone, please open an issue.
 
 ## Features
 

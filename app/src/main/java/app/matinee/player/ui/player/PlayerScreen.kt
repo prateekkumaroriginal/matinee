@@ -448,7 +448,7 @@ private fun BoxScope.ErrorCard(error: PlaybackException) {
             "Can't reach the server" to "Check your connection and the address, then try again."
         PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The server refused the video" to "The link may have expired or need a sign-in."
         PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ->
-            "Can't open this file" to "It's damaged or in a format Matinee doesn't support."
+            "Can't open this file" to "It's damaged or in a format Replayer doesn't support."
         PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FAILED,
         PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ->
             "The decoder gave up" to "The ${if (Settings.softwareDecoder) "hardware" else "software"} decoder may handle this video."

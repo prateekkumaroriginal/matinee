@@ -1,6 +1,6 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <color name="ink">#0F1114</color>
-    <color name="vermilion">#F4552F</color>
+    <color name="sunset">#FF8A4C</color>
     <style name="Theme.Matinee" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

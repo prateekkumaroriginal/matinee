@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private fun AssDialog() = AlertDialog(
         onDismissRequest = { Settings.askedForAss = true },
         title = { Text("Load .ass subtitles automatically?") },
-        text = { Text("Android treats .ass subtitle files as audio, so Matinee needs access to music and audio to find the ones next to your videos. It only opens subtitle files.") },
+        text = { Text("Android treats .ass subtitle files as audio, so Replayer needs access to music and audio to find the ones next to your videos. It only opens subtitle files.") },
         confirmButton = {
             TextButton({
                 Settings.askedForAss = true

@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Matinee"
+rootProject.name = "Replayer"
 include(":app", ":decoder-ffmpeg")

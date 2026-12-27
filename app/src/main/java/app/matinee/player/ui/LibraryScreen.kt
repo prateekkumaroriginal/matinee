@@ -161,7 +161,7 @@ fun LibraryApp(access: Access, onRequestAccess: () -> Unit) {
                 SearchBar(query!!, hint = folder?.let { "Search in ${it.name}" } ?: "Search videos", onChange = { query = it }, onClose = { query = null })
             } else {
                 TopAppBar(
-                    title = { Text(folder?.name ?: "Matinee", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = { Text(folder?.name ?: "Replayer", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         if (folder != null) IconButton({ folderId = null }) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back")
@@ -216,7 +216,7 @@ fun LibraryApp(access: Access, onRequestAccess: () -> Unit) {
                 folder != null -> VideoList(folder.videos, pick) { menuFor = it }
                 tab == Tab.Recent -> RecentList(recent, pick) { menuFor = it }
                 access == Access.None -> Message(
-                    "Let Matinee find your videos",
+                    "Let Replayer find your videos",
                     "It needs access to the videos on this phone to list and play them.",
                     "Allow access", onRequestAccess,
                 )
