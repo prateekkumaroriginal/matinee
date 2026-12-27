@@ -69,6 +69,7 @@ object Settings {
     var subBackground by pref("subBackground", 0f)
     var subBold by pref("subBold", false)
     var subBottom by pref("subBottom", 0.06f)
+    var askedForAss by pref("askedForAss", false)
     var subLanguage by pref("subLanguage", "")
     var audioLanguage by pref("audioLanguage", "")
 

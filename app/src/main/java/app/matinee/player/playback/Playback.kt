@@ -22,6 +22,7 @@ import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.matinee.player.data.History
 import app.matinee.player.data.LoopMode
 import app.matinee.player.data.Settings
@@ -115,6 +116,7 @@ object Playback {
     }
 
     fun ensurePlayer(): ExoPlayer = player ?: ExoPlayer.Builder(app, MatineeRenderers(app) { subtitleDelayMs })
+        .setMediaSourceFactory(DefaultMediaSourceFactory(app).setSubtitleParserFactory(SubtitleParsers()))
         .setAudioAttributes(
             AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
             /* handleAudioFocus = */ true,

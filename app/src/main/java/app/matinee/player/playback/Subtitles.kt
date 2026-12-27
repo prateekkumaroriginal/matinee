@@ -1,5 +1,6 @@
 package app.matinee.player.playback
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.net.Uri
@@ -27,6 +28,9 @@ object Subtitles {
         "ttml" to MimeTypes.APPLICATION_TTML,
         "dfxp" to MimeTypes.APPLICATION_TTML,
     )
+
+    /** Needed to see .ass files next to videos, or null where access to videos already covers it. */
+    val AUDIO_ACCESS = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else null
 
     private class Sidecar(val uri: Uri, val dir: String, val name: String)
 
@@ -64,7 +68,8 @@ object Subtitles {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
         val files = MediaStore.Files.getContentUri("external")
         val columns = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA)
-        val where = "${MediaStore.Files.FileColumns.MEDIA_TYPE}=${MediaStore.Files.FileColumns.MEDIA_TYPE_SUBTITLE}"
+        // Goes by name, because Android files .ass under audio. It only shows us those with [AUDIO_ACCESS].
+        val where = types.keys.joinToString(" OR ") { "${MediaStore.Files.FileColumns.DATA} LIKE '%.$it'" }
         return runCatching {
             context.contentResolver.query(files, columns, where, null, null)?.use { c ->
                 buildList {

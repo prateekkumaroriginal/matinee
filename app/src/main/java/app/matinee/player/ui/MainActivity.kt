@@ -11,12 +11,18 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import app.matinee.player.data.Library
+import app.matinee.player.data.Settings
+import app.matinee.player.playback.Subtitles
 
 enum class Access { None, Partial, Full }
 
@@ -38,6 +44,9 @@ class MainActivity : ComponentActivity() {
         asked = true
     }
 
+    private var canReadAss by mutableStateOf(true)
+    private val askAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { updateAccess() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         updateAccess()
@@ -49,9 +58,24 @@ class MainActivity : ComponentActivity() {
             }
             MatineeTheme(dark) {
                 LibraryApp(access, onRequestAccess = { askPermission.launch(permissions) })
+                if (access == Access.Full && !canReadAss && !Settings.askedForAss) AssDialog()
             }
         }
     }
+
+    @Composable
+    private fun AssDialog() = AlertDialog(
+        onDismissRequest = { Settings.askedForAss = true },
+        title = { Text("Load .ass subtitles automatically?") },
+        text = { Text("Android treats .ass subtitle files as audio, so Matinee needs access to music and audio to find the ones next to your videos. It only opens subtitle files.") },
+        confirmButton = {
+            TextButton({
+                Settings.askedForAss = true
+                Subtitles.AUDIO_ACCESS?.let(askAudio::launch)
+            }) { Text("Continue") }
+        },
+        dismissButton = { TextButton({ Settings.askedForAss = true }) { Text("Not now") } },
+    )
 
     override fun onResume() {
         super.onResume()
@@ -65,6 +89,7 @@ class MainActivity : ComponentActivity() {
             permissions.size > 1 && granted(permissions[1]) -> Access.Partial
             else -> Access.None
         }
+        canReadAss = Subtitles.AUDIO_ACCESS?.let(::granted) ?: true
         if (access != Access.None) Library.refresh()
     }
 
