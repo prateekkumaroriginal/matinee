@@ -2,13 +2,10 @@ package app.matinee.player.ui.player
 
 import android.content.Context
 import android.graphics.Rect
-import android.graphics.Typeface
 import android.media.AudioManager
 import android.view.SurfaceView
-import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -21,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,8 +76,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.VideoSize
-import androidx.media3.ui.CaptionStyleCompat
-import androidx.media3.ui.SubtitleView
 import app.matinee.player.data.Settings
 import app.matinee.player.data.formatSpeed
 import app.matinee.player.data.formatTime
@@ -354,7 +348,7 @@ private fun VideoSurface(ui: PlayerUi, onVideoBounds: (Rect) -> Unit) {
     }
 }
 
-private fun pictureSize(fit: Fit, video: VideoSize, boxW: Float, boxH: Float): Pair<Float, Float> {
+internal fun pictureSize(fit: Fit, video: VideoSize, boxW: Float, boxH: Float): Pair<Float, Float> {
     if (video.width == 0 || video.height == 0) return boxW to boxH
     val natural = video.width * video.pixelWidthHeightRatio
     val aspect = when (fit) {
@@ -370,40 +364,6 @@ private fun pictureSize(fit: Fit, video: VideoSize, boxW: Float, boxH: Float): P
         else -> if (boxWider) boxH * aspect to boxH else boxW to boxW / aspect
     }
 }
-
-@Composable
-private fun Captions(controls: Boolean, panel: Boolean) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    // Stay clear of whatever is covering the picture: the bottom controls, or an open panel.
-    val landscape = maxWidth > maxHeight
-    val navigation = controlInsets().asPaddingValues().calculateBottomPadding()
-    val covered = when {
-        panel -> if (landscape) 0f else BOTTOM_PANEL_FRACTION + 0.02f
-        controls -> (146.dp + navigation) / maxHeight
-        else -> 0f
-    }
-    val lift by animateFloatAsState(covered, label = "captionLift")
-    AndroidView(
-        factory = { SubtitleView(it).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO } },
-        update = { view ->
-            view.setCues(Playback.cues)
-            view.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * Settings.subSize)
-            view.setBottomPaddingFraction(max(Settings.subBottom, lift))
-            view.setStyle(
-                CaptionStyleCompat(
-                    Settings.subColor,
-                    Color.Black.copy(alpha = Settings.subBackground).toArgbInt(),
-                    android.graphics.Color.TRANSPARENT,
-                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                    android.graphics.Color.BLACK,
-                    if (Settings.subBold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT,
-                )
-            )
-        },
-        modifier = Modifier.fillMaxSize().padding(end = if (panel && landscape) SidePanelWidth else 0.dp),
-    )
-}
-
-private fun Color.toArgbInt() = android.graphics.Color.argb(alpha, red, green, blue)
 
 private val scrim = Color.Black.copy(alpha = 0.62f)
 

@@ -19,7 +19,7 @@ Matinee has been tested on an Android 15 emulator. If something misbehaves on yo
 ## Features
 
 - **Gestures:** swipe to seek with a live picture, swipe up or down for brightness and volume (up to 200%), pinch to zoom, double-tap to skip, hold for 2× speed
-- **Subtitles:** SRT, VTT, ASS/SSA and TTML files or tracks inside the video, with adjustable timing, size and colour
+- **Subtitles:** SRT, VTT, ASS/SSA and TTML files or tracks inside the video, plus picture tracks (PGS, VobSub, DVB), all with adjustable timing, size, height and colour
 - **Sound:** plays Dolby Digital, Dolby Digital Plus, TrueHD and DTS even when the phone can't decode them; equalizer and bass boost
 - **Playback:** resume, auto-next, background play, floating window, screen lock, A–B repeat, 0.25× to 4× speed, sleep timer, hardware or software video decoding
 - **Library:** folders, search (everywhere or within a folder), sorting, watch history, rename and delete, hold and slide to select several, hide incomplete or damaged videos
