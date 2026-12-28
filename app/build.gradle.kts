@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "app.matinee.player"
+    namespace = "app.replayer.player"
     compileSdk = 37
     ndkVersion = "28.2.13676358"
 

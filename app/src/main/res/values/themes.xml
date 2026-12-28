@@ -1,12 +1,12 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <color name="ink">#0F1114</color>
     <color name="sunset">#FF8A4C</color>
-    <style name="Theme.Matinee" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.Replayer" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ink</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
-    <style name="Theme.Matinee.Player">
+    <style name="Theme.Replayer.Player">
         <item name="android:windowBackground">@android:color/black</item>
         <item name="android:windowLayoutInDisplayCutoutMode" tools:targetApi="28">shortEdges</item>
     </style>

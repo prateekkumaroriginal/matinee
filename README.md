@@ -4,7 +4,7 @@
 
 A gesture-driven video player for Android.
 
-<a href="https://github.com/prateekkumaroriginal/matinee/releases/latest/download/Replayer.apk"><img src="docs/download.svg" width="460" alt="Download Replayer for Android"></a>
+<a href="https://github.com/prateekkumaroriginal/replayer/releases/latest/download/Replayer.apk"><img src="docs/download.svg" width="460" alt="Download Replayer for Android"></a>
 
 </div>
 
@@ -34,9 +34,9 @@ Replayer has been tested on an Android 15 emulator. If something misbehaves on y
 Needs JDK 17, Android SDK 37, NDK 28.2.13676358 and CMake 3.22.1.
 The release build is signed with the local debug key. Use your own keystore for your own releases.
 
-- `app/src/main/java/app/matinee/player/data`: settings, watch history, the video library, thumbnails
-- `app/src/main/java/app/matinee/player/playback`: the shared player, background service, subtitles, audio effects
-- `app/src/main/java/app/matinee/player/ui`: library and settings screens, with the player and its gestures in `ui/player`
+- `app/src/main/java/app/replayer/player/data`: settings, watch history, the video library, thumbnails
+- `app/src/main/java/app/replayer/player/playback`: the shared player, background service, subtitles, audio effects
+- `app/src/main/java/app/replayer/player/ui`: library and settings screens, with the player and its gestures in `ui/player`
 - `decoder-ffmpeg`: the bundled audio decoders
 
 ## Third-party code
