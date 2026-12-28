@@ -221,6 +221,10 @@ fun LibraryApp(access: Access, onRequestAccess: () -> Unit) {
                     "Allow access", onRequestAccess,
                 )
                 Library.loading -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                Library.videos.isEmpty() && access == Access.Partial -> Message(
+                    "No videos picked", "Replayer can only see the videos you pick. Pick some, or allow all of them.",
+                    "Change access", onRequestAccess,
+                )
                 Library.videos.isEmpty() -> Message(
                     "No videos yet", "Videos you record, download or copy to this phone show up here.",
                 )

@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -57,6 +58,7 @@ import app.replayer.player.playback.Playback
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
     BackHandler(onBack = onBack)
+    val context = LocalContext.current
     var confirmClear by remember { mutableStateOf(false) }
     Scaffold(
         topBar = {
@@ -93,6 +95,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                 }
                 Section("Library") {
                     Toggle("Show incomplete or damaged videos", Settings.showDamaged, "Videos that were cut short or can't be opened") { Settings.showDamaged = it }
+                    Line("Access to videos", "Change what Replayer may see, in Android's settings", onClick = context::openAppSettings)
                     Line("Clear watch history", "Also forgets where each video stopped", onClick = { confirmClear = true })
                 }
             }

@@ -1,11 +1,14 @@
 package app.replayer.player.ui
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings as SystemSettings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -30,6 +33,8 @@ enum class Access { None, Partial, Full }
 class MainActivity : ComponentActivity() {
     private var access by mutableStateOf(Access.None)
     private var asked = false
+    private var askedAt = 0L
+    private var refusedBefore = false
 
     private val permissions = when {
         Build.VERSION.SDK_INT >= 34 ->
@@ -41,8 +46,17 @@ class MainActivity : ComponentActivity() {
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         updateAccess()
         // Android stops showing the dialog after repeated refusals; the only way left is the settings page.
-        if (access == Access.None && !shouldShowRequestPermissionRationale(permissions[0]) && asked) openAppSettings()
+        // It doesn't say so, but an answer this quick didn't come from a person.
+        val unanswered = !refusedBefore && !shouldShowRequestPermissionRationale(permissions[0]) &&
+            (asked || SystemClock.elapsedRealtime() - askedAt < 1_000)
+        if (access != Access.Full && unanswered) openAppSettings()
         asked = true
+    }
+
+    private fun requestAccess() {
+        refusedBefore = shouldShowRequestPermissionRationale(permissions[0])
+        askedAt = SystemClock.elapsedRealtime()
+        askPermission.launch(permissions)
     }
 
     private var canReadAss by mutableStateOf(true)
@@ -58,7 +72,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(style, style)
             }
             ReplayerTheme(dark) {
-                LibraryApp(access, onRequestAccess = { askPermission.launch(permissions) })
+                LibraryApp(access, onRequestAccess = ::requestAccess)
                 if (access == Access.Full && !canReadAss && !Settings.askedForAss) AssDialog()
             }
         }
@@ -103,8 +117,14 @@ class MainActivity : ComponentActivity() {
         canReadAss = Subtitles.AUDIO_ACCESS?.let(::granted) ?: true
         if (access != Access.None) Library.refresh()
     }
+}
 
-    private fun openAppSettings() {
-        startActivity(Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
-    }
+/** Android's page for this app, where permissions can be changed at any time. */
+fun Context.openAppSettings() {
+    // In a task of its own, or it would still be on top the next time the app is opened.
+    startActivity(
+        Intent(SystemSettings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri())
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    )
+    Toast.makeText(this, "Tap Permissions to give access to your videos", Toast.LENGTH_LONG).show()
 }
