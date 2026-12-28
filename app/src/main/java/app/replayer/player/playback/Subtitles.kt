@@ -32,23 +32,46 @@ object Subtitles {
     /** Needed to see .ass files next to videos, or null where access to videos already covers it. */
     val AUDIO_ACCESS = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else null
 
-    private class Sidecar(val uri: Uri, val dir: String, val name: String)
+    private class Sidecar(val uri: Uri, val dir: String, val name: String, val modifiedAtSec: Long)
+
+    /** Every subtitle file on the device, kept up to date by the library. Null until first looked for. */
+    @Volatile private var index: List<Sidecar>? = null
+
+    fun refreshIndex(context: Context) {
+        index = indexed(context)
+    }
 
     /**
-     * Subtitle files next to each video that share its name, e.g. "Film.srt" or "Film.en.srt" for
-     * "Film.mkv". Returns imported copies, keyed by video path.
+     * Subtitle files next to the videos that share their name, e.g. "Film.srt" or "Film.en.srt" for
+     * "Film.mkv". Creating this may search the device, and importing copies files.
      */
-    fun findSidecars(context: Context, videoPaths: List<String>): Map<String, List<File>> {
-        val dirs = videoPaths.mapTo(HashSet()) { it.substringBeforeLast('/') }
-        val candidates = indexed(context).filter { it.dir in dirs }
-        if (candidates.isEmpty()) return emptyMap()
-        return videoPaths.associateWith { path ->
-            val dir = path.substringBeforeLast('/')
-            val stem = path.substringAfterLast('/').substringBeforeLast('.')
-            candidates.filter { it.dir == dir && matches(stem, it.name) }
-                .sortedBy { it.name.length }
-                .mapNotNull { import(context, it.uri, it.name) }
-        }.filterValues { it.isNotEmpty() }
+    class Sidecars(private val context: Context, videoPaths: List<String>) {
+        private val candidates = run {
+            val dirs = videoPaths.mapTo(HashSet()) { it.substringBeforeLast('/') }
+            if (dirs.isEmpty()) emptyList() else (index ?: indexed(context)).filter { it.dir in dirs }
+        }
+
+        private fun of(videoPath: String?): List<Sidecar> {
+            if (videoPath == null) return emptyList()
+            val dir = videoPath.substringBeforeLast('/')
+            val stem = videoPath.substringAfterLast('/').substringBeforeLast('.')
+            return candidates.filter { it.dir == dir && matches(stem, it.name) }.sortedBy { it.name.length }
+        }
+
+        private fun upToDateCopy(sidecar: Sidecar): File? =
+            copyOf(context, sidecar.uri, sidecar.name).takeIf { it.lastModified() / 1000 > sidecar.modifiedAtSec }
+
+        /** Copies of the ones that belong to this video, or null if any still has to be imported. */
+        fun alreadyImported(videoPath: String?): List<File>? = of(videoPath).map { upToDateCopy(it) ?: return null }
+
+        fun import(videoPath: String?): List<File> =
+            of(videoPath).mapNotNull { upToDateCopy(it) ?: import(context, it.uri, it.name) }
+
+        companion object {
+            /** Null if finding them would mean searching the device first. */
+            fun known(context: Context, videoPaths: List<String>): Sidecars? =
+                if (index != null || videoPaths.isEmpty()) Sidecars(context, videoPaths) else null
+        }
     }
 
     fun matches(videoStem: String, subtitleName: String): Boolean =
@@ -67,7 +90,9 @@ object Subtitles {
     private fun indexed(context: Context): List<Sidecar> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
         val files = MediaStore.Files.getContentUri("external")
-        val columns = arrayOf(MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA)
+        val columns = arrayOf(
+            MediaStore.Files.FileColumns._ID, MediaStore.Files.FileColumns.DATA, MediaStore.Files.FileColumns.DATE_MODIFIED,
+        )
         // Goes by name, because Android files .ass under audio. It only shows us those with [AUDIO_ACCESS].
         val where = types.keys.joinToString(" OR ") { "${MediaStore.Files.FileColumns.DATA} LIKE '%.$it'" }
         return runCatching {
@@ -75,7 +100,7 @@ object Subtitles {
                 buildList {
                     while (c.moveToNext()) {
                         val path = c.getString(1) ?: continue
-                        add(Sidecar(ContentUris.withAppendedId(files, c.getLong(0)), path.substringBeforeLast('/'), path.substringAfterLast('/')))
+                        add(Sidecar(ContentUris.withAppendedId(files, c.getLong(0)), path.substringBeforeLast('/'), path.substringAfterLast('/'), c.getLong(2)))
                     }
                 }
             }
@@ -88,10 +113,14 @@ object Subtitles {
         val bytes = context.contentResolver.openInputStream(uri)!!.use { input ->
             input.readNBytesCompat(MAX_BYTES)
         }
-        val dir = File(context.filesDir, "subtitles/${Integer.toHexString(uri.toString().hashCode())}")
-        dir.mkdirs()
-        File(dir, name.replace('/', '_')).apply { writeText(decode(bytes)) }
+        copyOf(context, uri, name).apply {
+            parentFile?.mkdirs()
+            writeText(decode(bytes))
+        }
     }.getOrNull()
+
+    private fun copyOf(context: Context, uri: Uri, name: String) =
+        File(context.filesDir, "subtitles/${Integer.toHexString(uri.toString().hashCode())}/${name.replace('/', '_')}")
 
     private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
         val out = java.io.ByteArrayOutputStream()

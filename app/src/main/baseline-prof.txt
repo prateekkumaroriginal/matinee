@@ -1,0 +1,6 @@
+# Compiled when the app is installed, instead of slowly while the first video opens.
+HSPLapp/replayer/player/**->**(**)**
+Lapp/replayer/player/**;
+HSPLandroidx/media3/exoplayer/**->**(**)**
+HSPLandroidx/media3/extractor/**->**(**)**
+HSPLandroidx/media3/common/**->**(**)**

@@ -120,8 +120,16 @@ class ReplayerRenderers(
         }
     }
 
-    private companion object {
+    companion object {
         /** How far ahead ExoPlayer's own subtitle renderer reads. */
-        const val READ_AHEAD_US = 1_000_000L
+        private const val READ_AHEAD_US = 1_000_000L
+
+        /** Asks the phone which decoders it has, which is slow the first time. */
+        fun warmUp() {
+            for (type in listOf(
+                MimeTypes.VIDEO_H264, MimeTypes.VIDEO_H265, MimeTypes.VIDEO_AV1, MimeTypes.VIDEO_VP9,
+                MimeTypes.AUDIO_AAC, MimeTypes.AUDIO_AC3, MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_OPUS, MimeTypes.AUDIO_MPEG,
+            )) MediaCodecUtil.warmDecoderInfoCache(type, false, false)
+        }
     }
 }

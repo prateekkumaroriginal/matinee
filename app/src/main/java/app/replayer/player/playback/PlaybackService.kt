@@ -2,6 +2,7 @@ package app.replayer.player.playback
 
 import android.app.PendingIntent
 import android.content.Intent
+import androidx.media3.common.Player
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.replayer.player.data.Settings
@@ -25,6 +26,10 @@ class PlaybackService : MediaSessionService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         if (!(Settings.background && Playback.isPlaying)) Playback.shutdown()
+    }
+
+    fun use(player: Player) {
+        session?.player = player
     }
 
     fun close() {

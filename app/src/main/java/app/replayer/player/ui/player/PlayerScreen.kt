@@ -54,6 +54,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +81,7 @@ import app.replayer.player.data.Settings
 import app.replayer.player.data.formatSpeed
 import app.replayer.player.data.formatTime
 import app.replayer.player.playback.Playback
+import app.replayer.player.playback.showVideo
 import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
@@ -236,7 +238,7 @@ fun PlayerScreen(
                     Drag.Seek -> {
                         val span = min(Playback.durationMs, 120_000L)
                         val target = (startMs + (fraction * span).toLong()).coerceIn(0, Playback.durationMs)
-                        Playback.seekTo(target)
+                        Playback.seekNear(target, fromMs = startMs)
                         ui.hud = Hud.Seek(target, target - startMs)
                     }
                     Drag.Brightness -> {
@@ -291,6 +293,13 @@ fun PlayerScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         VideoSurface(ui, onVideoBounds)
+        // The controls take longer to set up than the video takes to start, so they come a frame later.
+        var videoOnly by remember { mutableStateOf(true) }
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            videoOnly = false
+        }
+        if (videoOnly) return@Box
         Captions(controls = ui.controls && !inPip && !ui.locked, panel = ui.panel != null && !inPip)
         if (inPip) return@Box
 
@@ -326,15 +335,15 @@ fun PlayerScreen(
 
 @Composable
 private fun VideoSurface(ui: PlayerUi, onVideoBounds: (Rect) -> Unit) {
-    val player = Playback.player
+    val layer = Playback.layer
     val size = Playback.videoSize
     BoxWithConstraints(Modifier.fillMaxSize(), Alignment.Center) {
         val (w, h) = pictureSize(ui.fit, size, constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat())
         val density = LocalDensity.current
         AndroidView(
-            factory = ::SurfaceView,
-            update = { player?.setVideoSurfaceView(it) },
-            onRelease = { Playback.player?.clearVideoSurfaceView(it) },
+            factory = { context -> SurfaceView(context).apply { showVideo() } },
+            update = { layer?.show(it) },
+            onRelease = { Playback.layer?.hide(it) },
             modifier = Modifier
                 .offset { IntOffset(ui.pan.x.roundToInt(), ui.pan.y.roundToInt()) }
                 .requiredSize(with(density) { (w * ui.zoom).toDp() }, with(density) { (h * ui.zoom).toDp() })

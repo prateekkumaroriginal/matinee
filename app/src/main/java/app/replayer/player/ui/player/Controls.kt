@@ -245,7 +245,7 @@ private fun SeekBar(ui: PlayerUi, modifier: Modifier) {
                 contentDescription = "Position"
                 stateDescription = "${formatTime(Playback.positionMs)} of ${formatTime(duration)}"
                 progressBarRangeInfo = ProgressBarRangeInfo(played, 0f..1f)
-                setProgress { Playback.seekTo((it * duration).toLong()); true }
+                setProgress { Playback.seekNear((it * duration).toLong()); true }
             }
             .pointerInput(duration) {
                 if (duration <= 0) return@pointerInput
@@ -255,7 +255,7 @@ private fun SeekBar(ui: PlayerUi, modifier: Modifier) {
                     fun moveTo(x: Float) {
                         val f = (x / size.width).coerceIn(0f, 1f)
                         drag = f
-                        Playback.seekTo((f * duration).toLong())
+                        Playback.seekNear((f * duration).toLong())
                     }
                     ui.scrubbing = true
                     Playback.setScrubbing(true)

@@ -5,6 +5,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -36,6 +38,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -49,7 +53,13 @@ import app.replayer.player.data.Library
 import app.replayer.player.data.Video
 import app.replayer.player.data.formatSize
 import app.replayer.player.data.formatTime
+import app.replayer.player.playback.PlayItem
+import app.replayer.player.playback.Playback
 import app.replayer.player.data.rememberThumbnail
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.drawBehind
 
 fun plural(n: Int, one: String) = if (n == 1) "1 $one" else "$n ${one}s"
 
@@ -65,6 +75,23 @@ fun FolderItem(folder: Folder, grid: Boolean, selected: Boolean?, onClick: () ->
         },
         stacked = true,
     )
+}
+
+/** Starts loading the video as soon as a finger lands on it, and gives up if that was to scroll. */
+private fun Modifier.loadOnTouch(video: Video) = pointerInput(video) {
+    awaitEachGesture {
+        // Watches before the click and the scrolling do, without taking anything from them.
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        Playback.prime(PlayItem(video))
+        while (true) {
+            val finger = awaitPointerEvent(PointerEventPass.Initial).changes.find { it.id == down.id } ?: break
+            if (!finger.pressed) break
+            if ((finger.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                Playback.unprime()
+                break
+            }
+        }
+    }
 }
 
 @Composable
@@ -91,6 +118,7 @@ fun VideoItem(
         grid, video.title,
         listOfNotNull(state, if (showFolder) video.folderName else null, quality, formatSize(video.sizeBytes)).joinToString(" · "),
         selected, onClick, onHold,
+        modifier = if (selected == null) Modifier.loadOnTouch(video) else Modifier,
         artwork = {
             Artwork(video.uri, dim = history?.finished == true)
             if (video.key in Library.damaged) Badge("Damaged", Modifier.align(Alignment.TopStart))
@@ -126,13 +154,19 @@ private fun ItemLayout(
     selected: Boolean?,
     onClick: () -> Unit,
     onHold: () -> Unit,
+    modifier: Modifier = Modifier,
     stacked: Boolean = false,
     artwork: @Composable BoxScope.() -> Unit,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val clickable = Modifier.clip(RoundedCornerShape(12.dp))
+    // Not the usual ripple: it would still be animating while the video opens, and holds that up.
+    val touches = remember { MutableInteractionSource() }
+    val pressed = touches.collectIsPressedAsState()
+    val highlight = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+    val clickable = modifier.clip(RoundedCornerShape(12.dp))
         .background(if (selected == true) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
-        .combinedClickable(onLongClickLabel = "Select", onLongClick = onHold, onClick = onClick)
+        .drawBehind { if (pressed.value) drawRect(highlight) }
+        .combinedClickable(touches, indication = null, onLongClickLabel = "Select", onLongClick = onHold, onClick = onClick)
         .semantics { if (selected != null) this.selected = selected }
     // The options button would open by accident while selecting, but its space stays so nothing moves.
     val end: @Composable () -> Unit = { if (trailing != null) if (selected == null) trailing() else Spacer(Modifier.size(48.dp)) }

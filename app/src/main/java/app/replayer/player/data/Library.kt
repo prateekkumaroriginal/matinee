@@ -11,6 +11,7 @@ import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import app.replayer.player.playback.Subtitles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -49,6 +50,7 @@ object Library {
     private lateinit var damage: DamageCheck
     private val scope = MainScope()
     private var job: Job? = null
+    private var subtitleJob: Job? = null
     private var observing = false
 
     var videos by mutableStateOf<List<Video>>(emptyList())
@@ -76,7 +78,14 @@ object Library {
                     override fun onChange(selfChange: Boolean) = refresh(debounceMs = 500)
                 },
             )
+            app.contentResolver.registerContentObserver(
+                MediaStore.Files.getContentUri("external"), true,
+                object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) = refreshSubtitles(debounceMs = 500)
+                },
+            )
         }
+        refreshSubtitles(debounceMs)
         job?.cancel()
         job = scope.launch {
             delay(debounceMs)
@@ -91,6 +100,14 @@ object Library {
             for (video in found) if (known[video] == null) {
                 if (withContext(Dispatchers.IO) { runCatching { damage.check(video) }.getOrDefault(false) }) damaged += video.key
             }
+        }
+    }
+
+    private fun refreshSubtitles(debounceMs: Long) {
+        subtitleJob?.cancel()
+        subtitleJob = scope.launch {
+            delay(debounceMs)
+            withContext(Dispatchers.IO) { Subtitles.refreshIndex(app) }
         }
     }
 

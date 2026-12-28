@@ -1,27 +1,34 @@
 package app.replayer.player.ui.player
 
+import android.app.ActivityOptions
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Point
 import android.graphics.Rect
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.util.Rational
+import android.view.Gravity
 import android.view.KeyEvent
+import android.view.SurfaceView
 import android.view.WindowManager
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.content.IntentCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -34,16 +41,19 @@ import app.replayer.player.data.Settings
 import app.replayer.player.playback.PlayItem
 import app.replayer.player.playback.Playback
 import app.replayer.player.playback.Subtitles
+import app.replayer.player.playback.showVideo
 import app.replayer.player.ui.ReplayerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 class PlayerActivity : ComponentActivity() {
     private var inPip by mutableStateOf(false)
     private var pickingSubtitle by mutableStateOf(false)
     private var resumeAfterPicker = false
     private var navigationButtons = false
+    private var pictureShown = false
 
     /** Where the picture is on screen, so the shrink-to-window animation starts from it. */
     private val videoBounds = Rect()
@@ -60,48 +70,79 @@ class PlayerActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        owner = this
         val clear = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(clear, clear)
         applySystemBars()
+        // Turning the screen with an animation would hide the first half second of the video.
+        window.attributes = window.attributes.apply { rotationAnimation = WindowManager.LayoutParams.ROTATION_ANIMATION_JUMPCUT }
         if (Settings.brightness >= 0) setBrightness(Settings.brightness)
         openFrom(intent, fresh = savedInstanceState == null)
 
-        setContent {
-            ReplayerTheme(dark = true) {
-                LaunchedEffect(Playback.playWhenReady, Playback.error) {
-                    val keepOn = Playback.playWhenReady && Playback.error == null
-                    if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
-                LaunchedEffect(Playback.videoSize, Settings.orientation) { applyOrientation(Playback.videoSize) }
-                LaunchedEffect(Playback.videoSize, Playback.isPlaying, Settings.pipOnHome, pickingSubtitle) { updatePip() }
-                PlayerScreen(
-                    inPip = inPip,
-                    onBack = ::finish,
-                    onRotate = ::rotate,
-                    onPip = if (canPip) ::enterPip else null,
-                    onPickSubtitle = ::chooseSubtitle,
-                    onVideoBounds = videoBounds::set,
-                    brightness = ::currentBrightness,
-                    onBrightness = { setBrightness(it); Settings.brightness = it },
-                    onNavigationButtons = { navigationButtons = it; applySystemBars() },
-                )
-            }
+        val size = Playback.expectedSize
+        if (size == VideoSize.UNKNOWN) {
+            setContentView(ComposeView(this).apply { setContent { Screen() } })
+            return
+        }
+        // The controls take longer to set up than the video takes to start, so a bare picture goes first.
+        val metrics = windowManager.currentSize()
+        val (width, height) = pictureSize(Fit.Fit, size, metrics.x.toFloat(), metrics.y.toFloat())
+        val picture = SurfaceView(this).apply { showVideo() }
+        val layers = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(picture, FrameLayout.LayoutParams(width.roundToInt(), height.roundToInt(), Gravity.CENTER))
+        }
+        setContentView(layers)
+        pictureShown = true
+        // Two frames: one to draw it, one for it to reach the screen.
+        picture.postOnAnimation {
+            picture.postOnAnimation { layers.addView(ComposeView(this).apply { setContent { Screen() } }) }
         }
     }
 
+    @Composable
+    private fun Screen() {
+        ReplayerTheme(dark = true) {
+            LaunchedEffect(Playback.playWhenReady, Playback.error) {
+                val keepOn = Playback.playWhenReady && Playback.error == null
+                if (keepOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+            LaunchedEffect(Playback.videoSize, Settings.orientation) {
+                // Android keeps the previous screen up while it turns, so let the picture appear first.
+                if (!pictureShown) repeat(2) { withFrameNanos { } }
+                pictureShown = true
+                applyOrientation(Playback.videoSize)
+            }
+            LaunchedEffect(Playback.videoSize, Playback.isPlaying, Settings.pipOnHome, pickingSubtitle) { updatePip() }
+            PlayerScreen(
+                inPip = inPip,
+                onBack = ::finish,
+                onRotate = ::rotate,
+                onPip = if (canPip) ::enterPip else null,
+                onPickSubtitle = ::chooseSubtitle,
+                onVideoBounds = videoBounds::set,
+                brightness = ::currentBrightness,
+                onBrightness = { setBrightness(it); Settings.brightness = it },
+                onNavigationButtons = { navigationButtons = it; applySystemBars() },
+            )
+        }
+    }
+
+    private fun WindowManager.currentSize(): Point =
+        if (Build.VERSION.SDK_INT >= 30) currentWindowMetrics.bounds.run { Point(width(), height()) }
+        else @Suppress("DEPRECATION") Point().also(defaultDisplay::getRealSize)
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        owner = this
         setIntent(intent)
         openFrom(intent, fresh = true)
     }
 
     private fun openFrom(intent: Intent, fresh: Boolean) {
-        val queued = pending
-        pending = null
         val uri: Uri? = intent.data ?: IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
         when {
-            queued != null -> Playback.open(queued.first, queued.second)
             uri != null && (fresh || Playback.current == null) -> lifecycleScope.launch {
                 val title = intent.getStringExtra("title")
                     ?: withContext(Dispatchers.IO) { Subtitles.displayName(this@PlayerActivity, uri) }.substringBeforeLast('.')
@@ -132,7 +173,9 @@ class PlayerActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) {
+        // Another screen may have taken over the player before Android got around to closing this one.
+        if (isFinishing && owner === this) {
+            owner = null
             Playback.screenAttached = false
             if (Settings.background && Playback.playWhenReady && !Playback.ended) Playback.setVideoEnabled(false)
             else Playback.shutdown()
@@ -188,7 +231,7 @@ class PlayerActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPip, newConfig)
         inPip = isInPip
         // Leaving while already stopped means the window was dismissed, not expanded.
-        if (!isInPip && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+        if (!isInPip && owner === this && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             Playback.pause()
             finish()
         }
@@ -249,15 +292,24 @@ class PlayerActivity : ComponentActivity() {
     }
 
     companion object {
-        // Handed over in memory: a folder can hold more videos than an Intent can carry.
-        private var pending: Pair<List<PlayItem>, Int>? = null
+        /** The screen that decides when the player stops. */
+        private var owner: PlayerActivity? = null
 
         fun start(context: Context, items: List<PlayItem>, index: Int) {
-            pending = items to index
-            context.startActivity(Intent(context, PlayerActivity::class.java))
+            // Before the screen exists, so the video loads while Android is still opening it.
+            Playback.open(items, index)
+            val instantly = ActivityOptions.makeCustomAnimation(context, 0, 0).toBundle()
+            launch(context, instantly)
         }
 
-        fun reopen(context: Context) = context.startActivity(Intent(context, PlayerActivity::class.java))
+        fun reopen(context: Context) = launch(context, null)
+
+        private fun launch(context: Context, options: Bundle?) {
+            // Android leaves the screen black when a floating window is reused for this, so start afresh.
+            owner?.let { if (it.isInPictureInPictureMode) it.finish() }
+            owner = null
+            context.startActivity(Intent(context, PlayerActivity::class.java), options)
+        }
 
         fun playSoundOnly(item: PlayItem) {
             Playback.open(listOf(item), 0)

@@ -21,7 +21,9 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import app.replayer.player.data.History
 import app.replayer.player.data.LoopMode
@@ -32,10 +34,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.abs
 
 data class PlayItem(val uri: String, val title: String, val path: String? = null) {
     constructor(video: Video) : this(video.key, video.title, video.path)
@@ -49,10 +53,26 @@ class Notice(val text: String, val actionLabel: String? = null, val action: () -
  * a video carry on as audio when the screen goes away. Main thread only.
  */
 object Playback {
+    // Video can only be decoded from a keyframe onwards, so landing anywhere else means decoding everything
+    // since the last one, which can take seconds. These land on a keyframe if there is one close enough.
+    private const val KEYFRAME_REACH_US = 10_000_000L
+    private val NEAREST_KEYFRAME = SeekParameters(KEYFRAME_REACH_US, KEYFRAME_REACH_US)
+
+    // Repeats a little rather than skipping any. The slack after keeps a position saved on a keyframe
+    // from rounding down to the keyframe before it.
+    private val KEYFRAME_BEFORE = SeekParameters(KEYFRAME_REACH_US, 500_000)
+
+    /** Work that can wait is put off this long, so it doesn't hold up a video that is just opening. */
+    private const val AFTER_PICTURE_MS = 400L
+
     private lateinit var app: Context
     private val scope = MainScope()
     private var ticker: Job? = null
     private var opening: Job? = null
+    private var filling: Job? = null
+
+    /** Where each player is to resume, until its video is loaded far enough to know the keyframes. */
+    private val resumeAt = HashMap<ExoPlayer, Long>()
     private var pendingSubtitleId: String? = null
     private var reportedTrackProblem = false
 
@@ -60,6 +80,8 @@ object Playback {
     var screenAttached = false
 
     var player by mutableStateOf<ExoPlayer?>(null)
+        private set
+    var layer by mutableStateOf<VideoLayer?>(null)
         private set
     var effects by mutableStateOf<AudioEffects?>(null)
         private set
@@ -115,84 +137,264 @@ object Playback {
         app = context.applicationContext
     }
 
-    fun ensurePlayer(): ExoPlayer = player ?: ExoPlayer.Builder(app, ReplayerRenderers(app) { subtitleDelayMs })
-        .setMediaSourceFactory(DefaultMediaSourceFactory(app).setSubtitleParserFactory(SubtitleParsers()))
-        .setAudioAttributes(
-            AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
-            /* handleAudioFocus = */ true,
-        )
-        .setHandleAudioBecomingNoisy(true)
-        .setWakeMode(C.WAKE_MODE_LOCAL)
-        .setSeekBackIncrementMs(Settings.seekStepSec * 1000L)
-        .setSeekForwardIncrementMs(Settings.seekStepSec * 1000L)
-        .build()
-        .also { created ->
-            val session = Util.generateAudioSessionIdV21(app)
-            created.audioSessionId = session
-            created.addListener(listener)
-            player = created
-            effects = AudioEffects(session)
-            applyLoop()
-            speed = if (Settings.rememberSpeed) Settings.speed else 1f
-            created.setPlaybackSpeed(speed)
-            created.trackSelectionParameters = created.trackSelectionParameters.buildUpon().apply {
-                if (Settings.audioLanguage.isNotEmpty()) setPreferredAudioLanguage(Settings.audioLanguage)
-                if (Settings.subLanguage.isNotEmpty()) setPreferredTextLanguage(Settings.subLanguage)
-            }.build()
-            startTicker()
+    /** A player nobody is watching yet. Building one takes long enough to notice, so it is done ahead. */
+    private class Spare(val player: ExoPlayer, val layer: VideoLayer, val effects: AudioEffects, val settings: List<Any>) {
+        /** The video it has started loading, if any. */
+        var uri: String? = null
+    }
+
+    private var spare: Spare? = null
+    private var priming: Job? = null
+
+    /** While the library is on screen, a video could be opened at any moment. */
+    var libraryVisible = false
+        set(value) {
+            field = value
+            if (value) warmUp() else dropSpare()
         }
+
+    private fun warmUp() {
+        scope.launch {
+            withContext(Dispatchers.IO) { ReplayerRenderers.warmUp() }
+            delay(200)
+            if (libraryVisible && spare == null) spare = build()
+        }
+    }
+
+    private fun dropSpare() {
+        priming?.cancel()
+        spare?.let {
+            resumeAt.remove(it.player)
+            it.player.release()
+            it.layer.release()
+            it.effects.release()
+        }
+        spare = null
+    }
+
+    /** What a player takes from the settings when it is built. */
+    private fun builtFrom() = listOf<Any>(
+        Settings.seekStepSec, Settings.rememberSpeed, Settings.speed, Settings.audioLanguage, Settings.subLanguage,
+    )
+
+    private fun build(): Spare {
+        val created = ExoPlayer.Builder(app, ReplayerRenderers(app) { subtitleDelayMs })
+            .setMediaSourceFactory(DefaultMediaSourceFactory(app).setSubtitleParserFactory(SubtitleParsers()))
+            // Files on the phone load faster than they play, so there is no need to build up a reserve first.
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMsForLocalPlayback(1_000, 50_000, 100, 500).build())
+            .setAudioAttributes(
+                AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
+                /* handleAudioFocus = */ true,
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setSeekBackIncrementMs(Settings.seekStepSec * 1000L)
+            .setSeekForwardIncrementMs(Settings.seekStepSec * 1000L)
+            .build()
+        val session = Util.generateAudioSessionIdV21(app)
+        created.audioSessionId = session
+        created.addListener(object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                if (!tracks.isEmpty) resumeFromKeyframe(created)
+            }
+        })
+        created.setPlaybackSpeed(if (Settings.rememberSpeed) Settings.speed else 1f)
+        created.trackSelectionParameters = created.trackSelectionParameters.buildUpon().apply {
+            if (Settings.audioLanguage.isNotEmpty()) setPreferredAudioLanguage(Settings.audioLanguage)
+            if (Settings.subLanguage.isNotEmpty()) setPreferredTextLanguage(Settings.subLanguage)
+        }.build()
+        return Spare(created, VideoLayer(created), AudioEffects(session), builtFrom())
+    }
+
+    fun ensurePlayer(): ExoPlayer {
+        player?.let { return it }
+        if (spare?.settings != builtFrom()) dropSpare()
+        priming?.cancel()
+        val ready = spare ?: build()
+        spare = null
+        ready.player.addListener(listener)
+        player = ready.player
+        layer = ready.layer
+        effects = ready.effects
+        speed = ready.player.playbackParameters.speed
+        applyLoop()
+        startTicker()
+        return ready.player
+    }
+
+    /** Makes way for the spare, which has the next video ready. What was set by hand carries over to it. */
+    private fun retire() {
+        val old = player ?: return
+        val oldLayer = layer
+        val oldEffects = effects
+        val next = spare ?: return
+        old.removeListener(listener)
+        old.stop()
+        next.player.volume = old.volume
+        next.player.playbackParameters = old.playbackParameters
+        next.player.trackSelectionParameters = old.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+        oldEffects?.let { next.effects.changeBoost(it.boost) }
+        opening?.cancel()
+        filling?.cancel()
+        ticker?.cancel()
+        resumeAt.remove(old)
+        player = null
+        PlaybackService.instance?.use(ensurePlayer())
+        scope.launch {
+            // Releasing waits for the decoders to close, which the new video shouldn't have to.
+            delay(500)
+            old.release()
+            oldLayer?.release()
+            oldEffects?.release()
+        }
+    }
 
     // ---- Opening ----
 
+    /**
+     * Starts loading a video that is about to be opened, because a finger is on it. Costs nothing if
+     * it isn't: call [unprime], or it is dropped after a while.
+     */
+    fun prime(item: PlayItem) {
+        // In case it is the one playing in the background.
+        savePosition()
+        if (spare?.settings != builtFrom()) {
+            dropSpare()
+            spare = build()
+        }
+        val target = spare ?: return
+        unprime()
+        val position = savedPosition(item)
+        priming = scope.launch(Dispatchers.Main.immediate) {
+            val files = subtitleFiles(item, Subtitles.Sidecars.known(app, listOfNotNull(item.path)))
+            if (position > 0) resumeAt[target.player] = position else resumeAt.remove(target.player)
+            start(target.player, item, files, position, play = false)
+            target.uri = item.uri
+            delay(2_000)
+            target.uri = null
+            target.player.stop()
+        }
+    }
+
+    fun unprime() {
+        priming?.cancel()
+        priming = null
+        spare?.let {
+            if (it.uri != null) it.player.stop()
+            it.uri = null
+        }
+    }
+
     fun open(items: List<PlayItem>, startIndex: Int) {
         savePosition()
+        val item = items[startIndex]
+        val primed = spare?.uri == item.uri && spare?.settings == builtFrom()
+        if (primed) retire()
         val player = ensurePlayer()
         setVideoEnabled(true)
         queue = items
         index = startIndex
         resetPerVideoState()
         videoSize = VideoSize.UNKNOWN
-        load(player, items, startIndex, resumePosition(items[startIndex]), play = true)
+        val position = savedPosition(item)
+        if (position > 0) notice = Notice("Resumed at ${formatTime(position)}", "Start over") { seekTo(0) }
+        if (primed) {
+            opening?.cancel()
+            player.playWhenReady = true
+            // It has been loading without anyone listening.
+            listener.onTracksChanged(player.currentTracks)
+            listener.onVideoSizeChanged(player.videoSize)
+            listener.onCues(player.currentCues)
+            syncState(player)
+            player.playerError?.let(listener::onPlayerError)
+            fillQueue(player, items, startIndex, null)
+        } else {
+            if (position > 0) resumeAt[player] = position else resumeAt.remove(player)
+            load(player, items, startIndex, position, play = true)
+        }
         ensureService()
     }
 
     /** Only call while the app is on screen: Android refuses service starts from the background. */
     fun ensureService() {
-        if (PlaybackService.instance == null) app.startService(Intent(app, PlaybackService::class.java))
+        scope.launch {
+            delay(AFTER_PICTURE_MS)
+            if (player != null && PlaybackService.instance == null) runCatching { app.startService(Intent(app, PlaybackService::class.java)) }
+        }
     }
 
     private fun load(player: ExoPlayer, items: List<PlayItem>, at: Int, positionMs: Long, play: Boolean) {
         opening?.cancel()
+        filling?.cancel()
         // Lets go of the current decoder. Otherwise it is carried over to the new video, which can draw
         // at the old size, and switching between hardware and software would have no effect.
         player.stop()
-        opening = scope.launch {
-            val attached = items.map { item -> History[item.uri]?.subtitles.orEmpty() }
-            val mediaItems = withContext(Dispatchers.IO) {
-                val sidecars = Subtitles.findSidecars(app, items.mapNotNull { it.path })
-                items.mapIndexed { i, item -> mediaItem(item, attached[i], sidecars[item.path].orEmpty()) }
-            }
-            player.setMediaItems(mediaItems, at, positionMs)
-            player.prepare()
-            player.playWhenReady = play
+        opening = scope.launch(Dispatchers.Main.immediate) {
+            val paths = items.mapNotNull { it.path }
+            val sidecars = Subtitles.Sidecars.known(app, paths) ?: withContext(Dispatchers.IO) { Subtitles.Sidecars(app, paths) }
+            start(player, items[at], subtitleFiles(items[at], sidecars), positionMs, play)
+            fillQueue(player, items, at, sidecars)
         }
     }
 
-    private fun mediaItem(item: PlayItem, attached: List<String>, sidecars: List<File>): MediaItem {
-        val files = (attached.map(::File).filter { it.exists() }.reversed() + sidecars).distinct()
-        return MediaItem.Builder()
-            .setUri(item.uri)
-            .setMediaId(item.uri)
-            .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build())
-            .setSubtitleConfigurations(files.mapIndexed { i, file -> Subtitles.configuration(file, selected = i == 0) })
-            .build()
+    private fun start(player: ExoPlayer, item: PlayItem, subtitles: List<File>, positionMs: Long, play: Boolean) {
+        player.setMediaItem(mediaItem(item, subtitles), positionMs)
+        player.playWhenReady = play
+        player.prepare()
     }
 
-    private fun resumePosition(item: PlayItem): Long {
+    /** Leaves the main thread only if there is something to copy, since getting back on it takes a while. */
+    private suspend fun subtitleFiles(item: PlayItem, sidecars: Subtitles.Sidecars?): List<File> {
+        val attached = attachedFiles(item)
+        val found = sidecars?.alreadyImported(item.path) ?: withContext(Dispatchers.IO) {
+            (sidecars ?: Subtitles.Sidecars(app, listOfNotNull(item.path))).import(item.path)
+        }
+        return (attached + found).distinct()
+    }
+
+    private fun attachedFiles(item: PlayItem): List<File> =
+        History[item.uri]?.subtitles.orEmpty().map(::File).filter { it.exists() }.reversed()
+
+    /**
+     * Adds the rest of the queue around the video at [at], which is already loading by itself. A folder
+     * can hold hundreds of videos and subtitles, too many to wait for.
+     */
+    private fun fillQueue(player: ExoPlayer, items: List<PlayItem>, at: Int, known: Subtitles.Sidecars?) {
+        filling?.cancel()
+        if (items.size == 1) return
+        filling = scope.launch {
+            delay(AFTER_PICTURE_MS)
+            val attached = items.map(::attachedFiles)
+            val mediaItems = withContext(Dispatchers.IO) {
+                val sidecars = known ?: Subtitles.Sidecars(app, items.mapNotNull { it.path })
+                items.mapIndexed { i, item ->
+                    ensureActive()
+                    mediaItem(item, if (i == at) emptyList() else (attached[i] + sidecars.import(item.path)).distinct())
+                }
+            }
+            player.addMediaItems(mediaItems.drop(at + 1))
+            player.addMediaItems(0, mediaItems.take(at))
+        }
+    }
+
+    /** Until the queue is filled the player knows only one video, so moving to another means opening it. */
+    private fun openWhileFilling(i: Int): Boolean {
+        if (filling?.isActive != true) return false
+        open(queue, i)
+        return true
+    }
+
+    private fun mediaItem(item: PlayItem, subtitles: List<File>): MediaItem = MediaItem.Builder()
+        .setUri(item.uri)
+        .setMediaId(item.uri)
+        .setMediaMetadata(MediaMetadata.Builder().setTitle(item.title).build())
+        .setSubtitleConfigurations(subtitles.mapIndexed { i, file -> Subtitles.configuration(file, selected = i == 0) })
+        .build()
+
+    private fun savedPosition(item: PlayItem): Long {
         val saved = History[item.uri]?.positionMs ?: 0
-        if (!Settings.resume || saved < 5_000) return 0
-        notice = Notice("Resumed at ${formatTime(saved)}", "Start over") { seekTo(0) }
-        return saved
+        return if (Settings.resume && saved >= 5_000) saved else 0
     }
 
     private fun resetPerVideoState() {
@@ -224,13 +426,17 @@ object Playback {
         val p = player ?: return
         savePosition()
         opening?.cancel()
+        filling?.cancel()
         ticker?.cancel()
         player = null
         PlaybackService.instance?.close()
         effects?.release()
         effects = null
         p.removeListener(listener)
+        resumeAt.remove(p)
         p.release()
+        layer?.release()
+        layer = null
         queue = emptyList()
         isPlaying = false
         playWhenReady = false
@@ -241,6 +447,7 @@ object Playback {
         sleepAt = null
         sleepAtEnd = false
         resetPerVideoState()
+        if (libraryVisible) warmUp()
     }
 
     // ---- Transport ----
@@ -255,15 +462,28 @@ object Playback {
         player?.pause()
     }
 
-    fun seekTo(ms: Long) {
+    /** Starts sooner than [seekTo], but may land a few seconds away from [ms]. */
+    fun seekNear(ms: Long) = seekTo(ms, NEAREST_KEYFRAME)
+
+    /** Like [seekNear], but always lands on the side of [fromMs] that [ms] is on. */
+    fun seekNear(ms: Long, fromMs: Long) {
+        val atLeastUs = abs(ms - fromMs) * 1000 / 2
+        seekTo(ms, if (ms >= fromMs) SeekParameters(atLeastUs, KEYFRAME_REACH_US) else SeekParameters(KEYFRAME_REACH_US, atLeastUs))
+    }
+
+    fun seekTo(ms: Long) = seekTo(ms, SeekParameters.EXACT)
+
+    private fun seekTo(ms: Long, landing: SeekParameters) {
         val p = player ?: return
         val target = ms.coerceIn(0, if (durationMs > 0) durationMs else Long.MAX_VALUE)
         positionMs = target
         ended = false
+        resumeAt.remove(p)
+        p.setSeekParameters(landing)
         p.seekTo(target)
     }
 
-    fun seekBy(ms: Long) = seekTo(positionMs + ms)
+    fun seekBy(ms: Long) = seekNear(positionMs + ms, fromMs = positionMs)
 
     /** While scrubbing, playback is held and the picture follows the finger. */
     fun setScrubbing(active: Boolean) {
@@ -274,15 +494,17 @@ object Playback {
     val hasPrevious: Boolean get() = queue.isNotEmpty()
 
     fun next() {
-        player?.seekToNextMediaItem()
+        if (!openWhileFilling(if (index < queue.lastIndex) index + 1 else 0)) player?.seekToNextMediaItem()
     }
 
     fun previous() {
         // Same behaviour as a CD player: restart first, then step back.
+        if (positionMs <= 5_000 && index > 0 && openWhileFilling(index - 1)) return
         if (positionMs > 5_000 || player?.hasPreviousMediaItem() != true) seekTo(0) else player?.seekToPreviousMediaItem()
     }
 
     fun jumpTo(i: Int) {
+        if (i != index && openWhileFilling(i)) return
         player?.seekToDefaultPosition(i)
         player?.play()
     }
@@ -386,6 +608,16 @@ object Playback {
 
     // ---- Tracks ----
 
+    /** The shape of the picture, which is known a little before there is one. */
+    val expectedSize: VideoSize
+        get() {
+            if (videoSize != VideoSize.UNKNOWN) return videoSize
+            val format = trackGroups(C.TRACK_TYPE_VIDEO).find { it.isSelected }?.getTrackFormat(0) ?: return VideoSize.UNKNOWN
+            if (format.width <= 0 || format.height <= 0) return VideoSize.UNKNOWN
+            return if (format.rotationDegrees % 180 == 0) VideoSize(format.width, format.height, format.pixelWidthHeightRatio)
+            else VideoSize(format.height, format.width, 1 / format.pixelWidthHeightRatio)
+        }
+
     fun trackGroups(type: Int): List<Tracks.Group> = tracks.groups.filter { it.type == type }
 
     fun selectTrack(group: Tracks.Group) {
@@ -467,6 +699,14 @@ object Playback {
         durationMs = p.duration.takeIf { it != C.TIME_UNSET } ?: 0
     }
 
+    private fun syncState(p: ExoPlayer) {
+        isPlaying = p.isPlaying
+        playWhenReady = p.playWhenReady
+        buffering = p.playbackState == Player.STATE_BUFFERING
+        ended = p.playbackState == Player.STATE_ENDED
+        syncPosition(p)
+    }
+
     fun savePosition() {
         val p = player ?: return
         val item = current ?: return
@@ -478,11 +718,7 @@ object Playback {
 
     private val listener = object : Player.Listener {
         override fun onEvents(p: Player, events: Player.Events) {
-            isPlaying = p.isPlaying
-            playWhenReady = p.playWhenReady
-            buffering = p.playbackState == Player.STATE_BUFFERING
-            ended = p.playbackState == Player.STATE_ENDED
-            player?.let(::syncPosition)
+            player?.let(::syncState)
         }
 
         override fun onIsPlayingChanged(playing: Boolean) {
@@ -509,8 +745,13 @@ object Playback {
             index = p.currentMediaItemIndex
             resetPerVideoState()
             current?.let { item ->
-                val resumeAt = resumePosition(item)
-                if (resumeAt > 0) p.seekTo(resumeAt)
+                val position = savedPosition(item)
+                resumeAt.remove(p)
+                if (position > 0) {
+                    notice = Notice("Resumed at ${formatTime(position)}", "Start over") { seekTo(0) }
+                    p.seekTo(position)
+                    resumeAt[p] = position
+                }
             }
             // An error leaves the player stopped, and skipping ahead alone doesn't restart it.
             if (p.playbackState == Player.STATE_IDLE) p.prepare()
@@ -539,6 +780,13 @@ object Playback {
         override fun onPlayerError(e: PlaybackException) {
             error = e
         }
+    }
+
+    /** ExoPlayer starts at the exact position it is given, so this moves it before any decoding happens. */
+    private fun resumeFromKeyframe(p: ExoPlayer) {
+        val target = resumeAt.remove(p) ?: return
+        p.setSeekParameters(KEYFRAME_BEFORE)
+        p.seekTo(target)
     }
 
     private fun reportUnplayableTracks(tracks: Tracks) {

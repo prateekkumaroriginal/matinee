@@ -26,9 +26,12 @@ enum class LoopMode(val label: String) { Off("Off"), One("This video"), All("Who
 /** User preferences. Every property is Compose state, so reading one in a composable subscribes to it. */
 object Settings {
     private lateinit var prefs: SharedPreferences
+    private val all = ArrayList<Pref<*>>()
 
     fun init(context: Context) {
         prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        // All at once, because the screen and the decoders read these from different threads.
+        all.forEach { it.state() }
     }
 
     // Library
@@ -109,7 +112,11 @@ object Settings {
         private val store: (T) -> Unit,
     ) : ReadWriteProperty<Any?, T> {
         private var state: MutableState<T>? = null
-        private fun state() = state ?: mutableStateOf(load()).also { state = it }
+        init {
+            all += this
+        }
+
+        fun state() = state ?: mutableStateOf(load()).also { state = it }
         override fun getValue(thisRef: Any?, property: KProperty<*>): T = state().value
         override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) {
             state().value = value

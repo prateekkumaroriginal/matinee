@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.net.toUri
 import app.replayer.player.data.Library
 import app.replayer.player.data.Settings
+import app.replayer.player.playback.Playback
 import app.replayer.player.playback.Subtitles
 
 enum class Access { None, Partial, Full }
@@ -76,6 +77,16 @@ class MainActivity : ComponentActivity() {
         },
         dismissButton = { TextButton({ Settings.askedForAss = true }) { Text("Not now") } },
     )
+
+    override fun onStart() {
+        super.onStart()
+        Playback.libraryVisible = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        Playback.libraryVisible = false
+    }
 
     override fun onResume() {
         super.onResume()
